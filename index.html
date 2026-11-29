@@ -122,6 +122,7 @@ async function start(){
     if(['platform_admin','super_admin','inventory','store_manager'].includes(R))items.push(['__po','Purchasing']);
     if(R==='platform_admin')items.push(['__stores','Stores']);
     if(['platform_admin','super_admin'].includes(R))items.push(['__users','Staff']);
+    items.push(['__assistant','Assistant']);
     items.push(['__account','Password']);
     $('#nav').innerHTML=items.map(([k,t])=>`<button data-k="${k}">${t.split(' by ')[0].split(' (')[0]}</button>`).join('');
     $('#nav').onclick=e=>{const b=e.target.closest('button');if(b)show(b.dataset.k)};
@@ -171,6 +172,7 @@ async function show(k){
     if(k==='__neworder')return newOrder();
     if(k==='__restock')return restock();
     if(k==='__account')return account();
+    if(k==='__assistant')return assistant();
     if(k==='__stores')return stores();
     if(k==='__products')return products();
     if(k==='__po')return purchasing();
@@ -375,7 +377,7 @@ async function doRestock(){
     await restock();msg('rm',p.product_name+' now has '+d.new_stock+' in stock.',1);
   }catch(e){msg('rm',e.message)}
 }
-function switchStore(v){SID=+v;CATS=null;try{localStorage.setItem('sid',v)}catch(e){}show(CUR||'overview')}
+function switchStore(v){SID=+v;CATS=null;CHAT=[];AEX=[];try{localStorage.setItem('sid',v)}catch(e){}show(CUR||'overview')}
 async function addCust(){
   try{
     const d=await api('/api/customers',{method:'POST',body:JSON.stringify({customer_name:$('#cn').value,age:+$('#ca').value,gender:$('#cg').value})});
@@ -390,7 +392,7 @@ async function stores(){
   <select id="scp"><option value="">Start with an empty product list</option>${rows.map(r=>`<option value="${r.store_id}">Copy products and prices from ${esc(r.store_name)}</option>`).join('')}</select>
   <input id="an" placeholder="Store admin full name"><input id="ae" type="email" placeholder="Store admin email"><input id="ap" type="password" placeholder="Store admin password (8+ characters)"><p id="sm"></p><button class="btn" onclick="addStore()">Create store</button></div>`;
 }
-function openStore(id){SID=id;CATS=null;try{localStorage.setItem('sid',id)}catch(e){}$('#sw').value=id;show('overview')}
+function openStore(id){SID=id;CATS=null;CHAT=[];AEX=[];try{localStorage.setItem('sid',id)}catch(e){}$('#sw').value=id;show('overview')}
 async function addStore(){
   try{
     const d=await api('/api/stores',{method:'POST',body:JSON.stringify({store_name:$('#sn').value,city:$('#sc').value,admin_name:$('#an').value,admin_email:$('#ae').value,admin_password:$('#ap').value,copy_from:$('#scp').value?+$('#scp').value:null})});
@@ -583,6 +585,29 @@ async function recvPO(id,pids){
 async function cancelPO(id){
   if(!confirm('Cancel this purchase order?'))return;
   try{await api('/api/purchase-orders/'+id+'/cancel',{method:'POST',body:'{}'});await viewPO(id);msg('vm','Purchase order cancelled.',1)}catch(e){msg('vm',e.message)}
+}
+let CHAT=[],AEX=[];
+async function assistant(){
+  $('#main').innerHTML=`<h2>Data assistant</h2><div class="card"><div id="chat" style="display:flex;flex-direction:column;gap:12px;max-height:55vh;overflow-y:auto"></div><div id="chips" style="margin:12px 0"></div><div style="display:flex;gap:8px"><input id="aq" autocomplete="off" placeholder="Ask about your business..." style="margin:0" onkeydown="if(event.key==='Enter')askBot()"><button class="btn" onclick="askBot()">Ask</button></div><p class="mu" style="margin-top:10px">I answer from your dashboards, only what your role may see. I never write or run SQL.</p></div>`;
+  if(!AEX.length){try{AEX=(await api('/api/assistant/suggestions')).examples}catch(e){}}
+  renderChat();
+}
+function renderChat(){
+  const el=$('#chat');if(!el)return;
+  if(!CHAT.length)CHAT.push({me:false,t:'Hello! Ask me about your business. For example: '+(AEX[0]||'show the overview')});
+  el.innerHTML=CHAT.map(m=>`<div style="align-self:${m.me?'flex-end':'flex-start'};max-width:92%;background:${m.me?'var(--brand)':'var(--bg)'};color:${m.me?'#fff':'var(--text)'};border:1px solid var(--line);border-radius:14px;padding:10px 12px">${esc(m.t)}${m.rows&&m.rows.length?`<div style="margin-top:8px">${table(m.rows)}</div>`:''}</div>`).join('');
+  el.scrollTop=el.scrollHeight;
+  $('#chips').innerHTML=AEX.slice(0,8).map((x,i)=>`<button class="out" style="margin:0 6px 6px 0" onclick="askBot(${i})">${esc(x)}</button>`).join('');
+}
+async function askBot(i){
+  const inp=$('#aq');
+  const q=typeof i==='number'?AEX[i]:(inp?inp.value.trim():'');
+  if(!q)return;
+  if(inp)inp.value='';
+  CHAT.push({me:true,t:q});renderChat();
+  try{const d=await api('/api/assistant',{method:'POST',body:JSON.stringify({message:q})});CHAT.push({me:false,t:d.reply,rows:d.rows})}
+  catch(e){CHAT.push({me:false,t:e.message})}
+  renderChat();
 }
 $('#pw').addEventListener('keydown',e=>{if(e.key==='Enter')login()});
 if(token)start();
